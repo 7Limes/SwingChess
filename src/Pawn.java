@@ -1,3 +1,5 @@
+import java.awt.*;
+import java.awt.image.ImageObserver;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -58,5 +60,12 @@ public class Pawn extends Piece {
     @Override
     public void onMove() {
         isFirstMove = false;
+    }
+
+    public boolean shouldPromote(int y) {
+        return (
+                (faction == Faction.WHITE && y == 0) ||
+                (faction == Faction.BLACK && y == 7)
+        );
     }
 }

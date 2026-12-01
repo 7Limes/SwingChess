@@ -1,9 +1,7 @@
 import javax.swing.*;
 import java.awt.*;
-import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
-import java.awt.event.MouseEvent;
-import java.awt.event.MouseListener;
+import java.awt.event.*;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -13,7 +11,15 @@ public class Board extends JPanel {
     private static final Color BOARD_COLOR_2 = new Color(200, 200, 200);
     private static final Color CAN_MOVE_COLOR = new Color(150, 225, 255, 128);
 
+    private static final Color PROMOTE_BG_COLOR = new Color(70, 70, 70, 200);
+    private static final Color PROMOTE_BORDER_COLOR = new Color(170, 170, 170, 200);
+    private static final int PROMOTE_MENU_PADDING = 10;
+    private static final int PROMOTE_MENU_BORDER_WIDTH = 2;
+
     private static final double PIECE_ANIM_DURATION = 0.25;
+
+    private static final Image[] PROMOTE_IMAGES_WHITE = new Image[]{Assets.IMG_ROOK_WHITE, Assets.IMG_BISHOP_WHITE, Assets.IMG_KNIGHT_WHITE, Assets.IMG_QUEEN_WHITE};
+    private static final Image[] PROMOTE_IMAGES_BLACK = new Image[]{Assets.IMG_ROOK_BLACK, Assets.IMG_BISHOP_BLACK, Assets.IMG_KNIGHT_BLACK, Assets.IMG_QUEEN_BLACK};
 
     // Events that external sources can hook into
     private Runnable onMoveEvent;
@@ -29,6 +35,11 @@ public class Board extends JPanel {
 
     private Piece.Faction turn = Piece.Faction.WHITE;
     private boolean isGameOver = false;
+    private boolean isPromotingPawn = false;
+    private Pawn promotingPawn = null;
+    private Position promotingPawnPos = null;
+    private int promoteMenuX, promoteMenuY, promoteMenuWidth, promoteMenuHeight;  // Used for mouse collision
+    private int promotePieceIndex = -1;  // The index of the piece to promote to (0=rook, 1=bishop, 2=knight, 3=queen)
 
     private final Timer animTimer = new Timer(16, new PieceMoveAnimator());
     private boolean isAnimating = false;
@@ -44,6 +55,7 @@ public class Board extends JPanel {
         this.blackPieceBar = blackPieceBar;
 
         this.addMouseListener(new MouseEvents());
+        this.addMouseMotionListener(new MouseMoveEvents());
 
         reset();
     }
@@ -54,7 +66,7 @@ public class Board extends JPanel {
 
         // Clear everything first so reset() also works mid-game
         for (Piece[] row : cells) {
-            java.util.Arrays.fill(row, null);
+            Arrays.fill(row, null);
         }
 
         // Black on top (rows 0-1), white on the bottom (rows 6-7)
@@ -67,6 +79,7 @@ public class Board extends JPanel {
 
         turn = Piece.Faction.WHITE;
         isGameOver = false;
+        isPromotingPawn = false;
         selectedPiece = null;
         selectedPiecePos = null;
 
@@ -138,6 +151,10 @@ public class Board extends JPanel {
 
         drawPieces(g2);
 
+        if (isPromotingPawn && !isAnimating) {
+            drawPromotionMenu(g2);
+        }
+
         // Flush the graphics pipeline to prevent stuttering
         Toolkit.getDefaultToolkit().sync();
     }
@@ -206,6 +223,47 @@ public class Board extends JPanel {
         isAnimating = false;
         animPiece = null;
         animCapturedPiece = null;
+    }
+
+    private void drawPromotionMenu(Graphics2D g2) {
+        int halfCellSize = cellSize / 2;
+        int menuY;
+        Image[] pieceImages;
+
+        if (promotingPawn.faction == Piece.Faction.WHITE) {
+            menuY = promotingPawnPos.y*cellSize + cellSize + 5;
+            pieceImages = PROMOTE_IMAGES_WHITE;
+        }
+        else {
+            menuY = promotingPawnPos.y*cellSize - halfCellSize - 5;
+            pieceImages = PROMOTE_IMAGES_BLACK;
+        }
+
+        int menuWidth = halfCellSize*4+PROMOTE_MENU_PADDING;
+        int menuHeight = halfCellSize+PROMOTE_MENU_PADDING;
+        int menuX = promotingPawnPos.x*cellSize - menuWidth/4;
+
+        g2.setColor(PROMOTE_BORDER_COLOR);
+        g2.fillRect(menuX-PROMOTE_MENU_BORDER_WIDTH, menuY-PROMOTE_MENU_BORDER_WIDTH, menuWidth+PROMOTE_MENU_BORDER_WIDTH*2, menuHeight+PROMOTE_MENU_BORDER_WIDTH*2);
+        g2.setColor(PROMOTE_BG_COLOR);
+        g2.fillRect(menuX, menuY, menuWidth, menuHeight);
+
+        int imageX = menuX+PROMOTE_MENU_PADDING/2;
+        int imageY = menuY+PROMOTE_MENU_PADDING/2;
+        promoteMenuX = imageX;
+        promoteMenuY = imageY;
+        promoteMenuWidth = 4 * halfCellSize;
+        promoteMenuHeight = halfCellSize;
+
+        for (int i = 0; i < pieceImages.length; i++) {
+            if (i == promotePieceIndex) {
+                g2.setColor(CAN_MOVE_COLOR);
+                g2.fillRoundRect(imageX, imageY, halfCellSize, halfCellSize, 5, 5);
+            }
+            g2.drawImage(pieceImages[i], imageX, imageY, halfCellSize, halfCellSize, this);
+            imageX += halfCellSize;
+        }
+
     }
 
     /** Returns true if any piece of `byFaction` attacks the given position. */
@@ -317,9 +375,12 @@ public class Board extends JPanel {
 
     /** Tries to select a piece at the given position. */
     private void trySelectPiece(int x, int y) {
+        if (isGameOver || isPromotingPawn) {
+            return;
+        }
+
         Piece newSelectedPiece = getCell(x, y);
-        if (!isGameOver && newSelectedPiece != null && newSelectedPiece.faction == turn) {
-            IO.println("Selected piece at " + x + ", " + y);
+        if (newSelectedPiece != null && newSelectedPiece.faction == turn) {
             selectedPiece = newSelectedPiece;
             selectedPiecePos = new Position(x, y);
             repaint();
@@ -330,6 +391,10 @@ public class Board extends JPanel {
      *  Returns false if the move is not possible.
      *  */
     private void tryMakeMove(int x, int y) {
+        if (isGameOver || isPromotingPawn) {
+            return;
+        }
+
         if (!isPossibleMove(x, y)) {
             return;
         }
@@ -339,6 +404,12 @@ public class Board extends JPanel {
         Piece capturedPiece = getCell(x, y);
         selectedPiece.onMove();
         cells[y][x] = selectedPiece;
+
+        if (selectedPiece instanceof Pawn && ((Pawn) selectedPiece).shouldPromote(y)) {
+            isPromotingPawn = true;
+            promotingPawn = (Pawn) selectedPiece;
+            promotingPawnPos = new Position(x, y);
+        }
 
         whitePieceBar.tryAddCapturedPiece(capturedPiece);
         blackPieceBar.tryAddCapturedPiece(capturedPiece);
@@ -369,7 +440,23 @@ public class Board extends JPanel {
 
         @Override
         public void mouseClicked(MouseEvent mouseEvent) {
+            if (!isPromotingPawn || promotePieceIndex == -1) {
+                return;
+            }
 
+            Piece.Faction faction = promotingPawn.faction;
+            Piece newPiece = switch (promotePieceIndex) {
+                case 0 -> new Rook(faction);
+                case 1 -> new Bishop(faction);
+                case 2 -> new Knight(faction);
+                case 3 -> new Queen(faction);
+                default -> null;
+            };
+
+            cells[promotingPawnPos.y][promotingPawnPos.x] = newPiece;
+            isPromotingPawn = false;
+            promotePieceIndex = -1;
+            repaint();
         }
 
         @Override
@@ -407,6 +494,29 @@ public class Board extends JPanel {
             double elapsed = (System.nanoTime() - animStartTime) / 1e9;
             if (elapsed >= PIECE_ANIM_DURATION) {
                 stopAnimation();
+            }
+
+            repaint();
+        }
+    }
+
+    class MouseMoveEvents implements MouseMotionListener {
+        @Override
+        public void mouseDragged(MouseEvent e) {
+
+        }
+
+        @Override
+        public void mouseMoved(MouseEvent e) {
+            if (!isPromotingPawn) return;
+
+            int x = e.getX();
+            int y = e.getY();
+            if (x > promoteMenuX && x < promoteMenuX+promoteMenuWidth && y > promoteMenuY && y < promoteMenuY+promoteMenuHeight) {
+                promotePieceIndex = (x - promoteMenuX) / promoteMenuHeight;
+            }
+            else {
+                promotePieceIndex = -1;
             }
 
             repaint();
