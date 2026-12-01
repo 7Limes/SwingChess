@@ -10,6 +10,7 @@ public abstract class Piece {
 
     protected Faction faction;
     protected Image img_white, img_black;
+    protected boolean hasMoved = false;
 
     public Piece(Faction faction, Image img_white, Image img_black) {
         this.faction = faction;
@@ -43,7 +44,14 @@ public abstract class Piece {
         return getPossibleMoves(board, x, y);
     }
 
-    public void onMove() {};
+    /** Called whenever this piece is moved on the board. */
+    public void onMove() {
+        hasMoved = true;
+    }
+
+    public boolean hasMoved() {
+        return hasMoved;
+    }
 
     /** Tries to add the given position if the move is possible.
      * Returns the piece at that position

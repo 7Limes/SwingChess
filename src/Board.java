@@ -405,6 +405,17 @@ public class Board extends JPanel {
         selectedPiece.onMove();
         cells[y][x] = selectedPiece;
 
+        // Castling: move the rook to the square the king passed over.
+        // Only the king is animated; the rook jumps straight to its new square.
+        if (selectedPiece instanceof King && King.isCastleMove(selectedPiecePos.x, x)) {
+            int dir = x > selectedPiecePos.x ? 1 : -1;
+            int rookFromX = dir > 0 ? 7 : 0;
+            Piece rook = cells[y][rookFromX];
+            cells[y][rookFromX] = null;
+            cells[y][x - dir] = rook;
+            rook.onMove();
+        }
+
         if (selectedPiece instanceof Pawn && ((Pawn) selectedPiece).shouldPromote(y)) {
             isPromotingPawn = true;
             promotingPawn = (Pawn) selectedPiece;

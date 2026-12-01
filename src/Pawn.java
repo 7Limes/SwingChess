@@ -4,8 +4,6 @@ import java.util.HashSet;
 import java.util.Set;
 
 public class Pawn extends Piece {
-    private boolean isFirstMove = true;
-
     public Pawn(Faction faction) {
         super(faction, Assets.IMG_PAWN_WHITE, Assets.IMG_PAWN_BLACK);
     }
@@ -18,7 +16,7 @@ public class Pawn extends Piece {
         Position front = new Position(x, y+yDir);
         Piece frontPiece = board.getCell(front);
 
-        if (isFirstMove) {
+        if (!hasMoved) {
             // Can move 2 spaces on first move
             Position front2 = new Position(x, y+yDir*2);
             if (frontPiece == null && board.getCell(front2) == null) {
@@ -55,11 +53,6 @@ public class Pawn extends Piece {
         if (!board.isOutOfBounds(x+1, y+yDir)) positions.add(new Position(x+1, y+yDir));
 
         return positions;
-    }
-
-    @Override
-    public void onMove() {
-        isFirstMove = false;
     }
 
     public boolean shouldPromote(int y) {
