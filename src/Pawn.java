@@ -35,6 +35,15 @@ public class Pawn extends Piece {
         if (frontRightPiece != null && frontRightPiece.faction != faction)
             positions.add(frontRight);
 
+        // En passant: capture an enemy pawn that just double-stepped past us
+        Position epTarget = board.getEnPassantTarget();
+        if (epTarget != null && epTarget.y == y+yDir && Math.abs(epTarget.x - x) == 1) {
+            Piece passed = board.getCell(epTarget.x, y);
+            if (passed instanceof Pawn && passed.faction != faction) {
+                positions.add(epTarget);
+            }
+        }
+
         // Move forward
         if (frontPiece == null) {
             positions.add(front);

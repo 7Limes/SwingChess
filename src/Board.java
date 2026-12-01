@@ -38,6 +38,10 @@ public class Board extends JPanel {
     private boolean isPromotingPawn = false;
     private Pawn promotingPawn = null;
     private Position promotingPawnPos = null;
+
+    // Square a pawn skipped over with a double step on the previous move, or null.
+    // An enemy pawn may capture onto this square en passant on the very next move only.
+    private Position enPassantTarget = null;
     private int promoteMenuX, promoteMenuY, promoteMenuWidth, promoteMenuHeight;  // Used for mouse collision
     private int promotePieceIndex = -1;  // The index of the piece to promote to (0=rook, 1=bishop, 2=knight, 3=queen)
 
@@ -47,6 +51,7 @@ public class Board extends JPanel {
     private Position animStartPos, animEndPos;
     private Piece animPiece;  // The piece being animated
     private Piece animCapturedPiece;  // Piece being captured, shown until the moving piece arrives
+    private Position animCapturedPos;  // Where the captured piece stood (differs from animEndPos for en passant)
 
     public Board(int size, CapturedPiecesBar whitePieceBar, CapturedPiecesBar blackPieceBar) {
         resize(size);
@@ -80,6 +85,7 @@ public class Board extends JPanel {
         turn = Piece.Faction.WHITE;
         isGameOver = false;
         isPromotingPawn = false;
+        enPassantTarget = null;
         selectedPiece = null;
         selectedPiecePos = null;
 
@@ -98,6 +104,16 @@ public class Board extends JPanel {
 
     public Piece getCell(Position pos) {
         return getCell(pos.x, pos.y);
+    }
+
+    /** Returns the square that can currently be captured onto en passant, or null if none. */
+    public Position getEnPassantTarget() {
+        return enPassantTarget;
+    }
+
+    /** Returns true if moving `piece` from `from` to `to` is an en passant capture. */
+    private boolean isEnPassantMove(Piece piece, Position from, Position to) {
+        return piece instanceof Pawn && to.equals(enPassantTarget) && from.x != to.x;
     }
 
     /** Returns the faction whose turn it is */
@@ -192,7 +208,7 @@ public class Board extends JPanel {
         if (isAnimating) {
             // Keep the captured piece on its square until the moving piece arrives
             if (animCapturedPiece != null) {
-                animCapturedPiece.draw(g2, animEndPos.x * cellSize, animEndPos.y * cellSize, cellSize, this);
+                animCapturedPiece.draw(g2, animCapturedPos.x * cellSize, animCapturedPos.y * cellSize, cellSize, this);
             }
             drawAnimatedPiece(g2);
         }
@@ -309,17 +325,30 @@ public class Board extends JPanel {
         Piece piece = getCell(x, y);
         if (piece == null) return Set.of();
 
+        Position from = new Position(x, y);
         Set<Position> legalMoves = new HashSet<>();
         for (Position move : piece.getPossibleMoves(this, x, y)) {
             Piece captured = cells[move.y][move.x];
             cells[move.y][move.x] = piece;
             cells[y][x] = null;
 
+            // En passant removes a pawn from a different square than the destination,
+            // which can expose the king along the rank, so take it off the board too.
+            boolean enPassant = isEnPassantMove(piece, from, move);
+            Piece enPassantCaptured = null;
+            if (enPassant) {
+                enPassantCaptured = cells[y][move.x];
+                cells[y][move.x] = null;
+            }
+
             if (!isInCheck(piece.faction)) {
                 legalMoves.add(move);
             }
 
             // Undo
+            if (enPassant) {
+                cells[y][move.x] = enPassantCaptured;
+            }
             cells[y][x] = piece;
             cells[move.y][move.x] = captured;
         }
@@ -401,7 +430,25 @@ public class Board extends JPanel {
 
         cells[selectedPiecePos.y][selectedPiecePos.x] = null;
 
+        Position movePos = new Position(x, y);
         Piece capturedPiece = getCell(x, y);
+        Position capturedPos = movePos;
+
+        // En passant: the captured pawn sits beside the moving pawn, not on the destination square
+        if (isEnPassantMove(selectedPiece, selectedPiecePos, movePos)) {
+            capturedPos = new Position(x, selectedPiecePos.y);
+            capturedPiece = getCell(capturedPos);
+            cells[capturedPos.y][capturedPos.x] = null;
+        }
+
+        // A pawn double step makes the skipped square capturable en passant for one move
+        if (selectedPiece instanceof Pawn && Math.abs(y - selectedPiecePos.y) == 2) {
+            enPassantTarget = new Position(x, (y + selectedPiecePos.y) / 2);
+        }
+        else {
+            enPassantTarget = null;
+        }
+
         selectedPiece.onMove();
         cells[y][x] = selectedPiece;
 
@@ -428,8 +475,9 @@ public class Board extends JPanel {
         // Setup animation
         animPiece = selectedPiece;
         animCapturedPiece = capturedPiece;
+        animCapturedPos = capturedPos;
         animStartPos = selectedPiecePos;
-        animEndPos = new Position(x, y);
+        animEndPos = movePos;
         animStartTime = System.nanoTime();
         isAnimating = true;
         animTimer.start();
