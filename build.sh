@@ -10,6 +10,7 @@ rm -rf build hwx.jar
 "${BIN}javac" -d build src/*.java
 cp -r assets build/
 cp src/*.java build/        # include sources alongside the .class files
+cp README.md build/
 "${BIN}jar" --create --file hwx.jar --main-class Main -C build .
 
 echo "Built hwx.jar"
